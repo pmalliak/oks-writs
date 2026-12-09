@@ -1,5 +1,11 @@
 # OKS Writ Shopper
 
+## 0.9.10
+- Fixed writ prices: for items that are not commodities (writs, gear) the auction house already gives the price of one item, and the scan divided it again by how many were listed, so writs looked far too cheap. Old scans are cleared once; Naowh or TSM prices show until you scan again.
+- Buying writs and other non-commodity items: one click buys one, then the list checks the auction house again before the next click.
+- Scan prices covers every writ when the writ window has not been opened yet.
+- Naowh prices that come from TSM no longer break the price age text.
+
 ## 0.9.9
 - Removed flight point pins from the map: the game data showed flight paths that do not exist in Forever.
 

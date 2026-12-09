@@ -7,7 +7,9 @@
 --   by tier and colour (white = gathering crate, green = crafting crate).
 -- - A Forged Delivery Receipt costs 15 Merchant's Favor and one empty Waylaid
 --   Crate, and pays 50 reputation with the trade faction (and 1s back).
--- - A Craftsman's Writ pays 75 / 125 / 200 reputation by rank, once a day each.
+-- - A Craftsman's Writ pays 175 / 225 / 300 reputation by rank (hotfix of 2026-12-08;
+--   75 / 125 / 200 before). Each writ can be done only ONCE per character since then.
+--   Expert writs need level 20, artisan writs level 35.
 --
 -- Buying many of one thing gets dearer as the cheapest listings run out. After a
 -- scan (Scan prices or the buy list's Check prices) plans walk up the listings
@@ -20,7 +22,8 @@ ns.Plan = Plan
 Plan.FAVOR_CURRENCY = 3402
 Plan.FACTIONS = { Alliance = 2586, Horde = 2587 }
 Plan.RECEIPT = { item = 262902, favor = 15, rep = 50, cashback = 100 }
-Plan.WRIT_REP = { journeyman = 75, expert = 125, artisan = 200 }
+Plan.WRIT_REP = { journeyman = 175, expert = 225, artisan = 300 }
+Plan.WRIT_LEVEL = { expert = 20, artisan = 35 }
 local FAVOR = { apprentice = { 5, 10 }, journeyman = { 10, 20 }, expert = { 15, 30 }, artisan = { 20, 40 } }
 local MONEY = { apprentice = { 250, 500 }, journeyman = { 500, 1000 }, expert = { 750, 1500 }, artisan = { 1000, 2000 } }
 local UNIT = 5 -- every crate pays a multiple of 5 favor
@@ -157,18 +160,25 @@ function Plan.Receipt(crates)
     return math.max(0, R.favor * bestFavor.perFavor + empty.crateP - R.cashback), empty, bestFavor
 end
 
-function Plan.DoneToday(w)
+-- Writs are one-time quests since 2026-12-08: completed means done for good.
+function Plan.Done(w)
     return C_QuestLog and C_QuestLog.IsQuestFlaggedCompleted and C_QuestLog.IsQuestFlaggedCompleted(w.quest) or false
 end
 
--- Writs that can be done today, with their cost per reputation, cheapest first.
+-- True when the character is too low to take this writ.
+function Plan.TooLow(w)
+    local need = Plan.WRIT_LEVEL[w.rank]
+    return need ~= nil and UnitLevel ~= nil and (UnitLevel("player") or 0) < need
+end
+
+-- Writs this character can still do, with their cost per reputation, cheapest first.
 function Plan.Writs(zonesOnly)
     local zones = ns.DB().zones
     local out = {}
     for _, w in ipairs(ns.WRITS) do
         local rep = Plan.WRIT_REP[w.rank]
         local okZone = not zonesOnly or next(zones) == nil or zones[w.zone or "?"]
-        if rep and okZone and not w.bop and not Plan.DoneToday(w) then
+        if rep and okZone and not w.bop and not Plan.Done(w) and not Plan.TooLow(w) then
             local total, _, _, missing = ns.WritCost(w)
             if not missing then
                 out[#out + 1] = { writ = w, rep = rep, cost = total, perRep = total / rep }
@@ -266,9 +276,9 @@ function Plan.ListRep(list)
     local rep, writs = 0, 0
     for _, w in ipairs(ns.WRITS) do
         local r = Plan.WRIT_REP[w.rank]
-        if r and list[w.item] then
+        if r and list[w.item] and not Plan.Done(w) then
             local scrolls = Have(w.id) + ((C_QuestLog.IsOnQuest and C_QuestLog.IsOnQuest(w.quest)) and 1 or 0)
-            local n = math.min(scrolls, math.floor(Have(w.item) / w.count), 1) -- each writ once a day
+            local n = math.min(scrolls, math.floor(Have(w.item) / w.count), 1) -- each writ only once
             rep, writs = rep + n * r, writs + n
         end
     end

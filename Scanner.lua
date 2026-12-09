@@ -136,8 +136,9 @@ events:SetScript("OnEvent", function(_, event, a)
         for i = 1, C_AuctionHouse.GetNumItemSearchResults(a) or 0 do
             local r = C_AuctionHouse.GetItemSearchResultInfo(a, i)
             if r and (r.buyoutAmount or 0) > 0 and not r.containsOwnerItem then
-                local each = r.buyoutAmount / (r.quantity or 1)
-                rows[#rows + 1] = { each, r.quantity or 1 }
+                -- buyoutAmount is already the price of one item; quantity is how many are listed at it.
+                local each = r.buyoutAmount
+                rows[#rows + 1] = { each, math.max(1, r.quantity or 1) }
                 if not best or each < best then best = each end
             end
         end
@@ -177,7 +178,9 @@ local function Targets()
             list[#list + 1] = item
         end
     end
-    for _, w in ipairs(ns.ShownWrits and ns.ShownWrits() or ns.WRITS) do
+    local shown = ns.ShownWrits and ns.ShownWrits()
+    if not shown or #shown == 0 then shown = ns.WRITS end -- writ window not built yet
+    for _, w in ipairs(shown) do
         Add(w.id)
         if not w.bop then Add(w.item) end
     end

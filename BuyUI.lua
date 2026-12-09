@@ -144,20 +144,24 @@ local function ReadCommodity(e)
     return true
 end
 
+-- An item (not commodity) search row groups identical auctions: buyoutAmount is
+-- the price of ONE item and quantity is how many are listed at that price
+-- (TSM and Naowh's own price capture read it the same way). Each PlaceBid buys one.
 local function ReadItems(e, key)
     local list = {}
     for i = 1, C_AuctionHouse.GetNumItemSearchResults(key) or 0 do
         local r = C_AuctionHouse.GetItemSearchResultInfo(key, i)
         if r and (r.buyoutAmount or 0) > 0 and not r.containsOwnerItem then
-            list[#list + 1] = { id = r.auctionID, price = r.buyoutAmount, qty = r.quantity or 1 }
+            list[#list + 1] = { id = r.auctionID, price = r.buyoutAmount, qty = math.max(1, r.quantity or 1) }
         end
     end
-    table.sort(list, function(a, b) return a.price / a.qty < b.price / b.qty end)
+    table.sort(list, function(a, b) return a.price < b.price end)
     local have, total, take = 0, 0, {}
     for _, a in ipairs(list) do
         if have >= e.qty then break end
-        take[#take + 1] = a
-        have, total = have + a.qty, total + a.price
+        local n = math.min(a.qty, e.qty - have)
+        take[#take + 1] = { id = a.id, price = a.price, qty = n }
+        have, total = have + n, total + n * a.price
     end
     if have < e.qty and C_AuctionHouse.HasFullItemSearchResults and not C_AuctionHouse.HasFullItemSearchResults(key) then
         C_AuctionHouse.RequestMoreItemSearchResults(key)
@@ -166,9 +170,9 @@ local function ReadItems(e, key)
     e.kind, e.key, e.auctions = "item", key, take
     e.found, e.cost = math.min(have, e.qty), total
     local rows = {}
-    for i = 1, math.min(#list, 60) do rows[i] = { list[i].price / list[i].qty, list[i].qty } end
+    for i = 1, math.min(#list, 60) do rows[i] = { list[i].price, list[i].qty } end
     ns.RecordDepth(e.item, rows)
-    if have > 0 then ns.RecordPrice(e.item, take[1].price / take[1].qty) end
+    if have > 0 then ns.RecordPrice(e.item, take[1].price) end
     return true
 end
 
@@ -338,12 +342,13 @@ local function OnEvent(event, a, b)
     elseif event == "AUCTION_HOUSE_PURCHASE_COMPLETED" and (state == "buying" or state == "unconfirmed") and e.kind == "item" then
         local bought = run.auction
         if bought and (a == nil or a == bought.id) then
-            table.remove(e.auctions, 1)
-            Bought(e, bought.qty, bought.price)
-            e.found = e.found - bought.qty
+            -- One bid buys one item. A row can stand for several auctions at the same
+            -- price, each with its own ID, so search again before the next click.
+            Bought(e, 1, bought.price)
             run.auction = nil
-            if e.qty > 0 and #e.auctions > 0 then
-                run.state = "ready"
+            if e.qty > 0 then
+                run.state = "refreshing"
+                Search(e, e.key)
                 Render()
             else
                 NextBuy()

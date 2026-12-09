@@ -45,6 +45,12 @@ local function InitDB()
     for item, d in pairs(WritShopperDB.depth) do
         if type(d) ~= "table" or not d.t or time() - d.t > 86400 then WritShopperDB.depth[item] = nil end
     end
+    -- Before 0.9.10 scans divided item (non-commodity) prices by the listed count, so
+    -- writ prices were far too low. Drop the old scans; Naowh/TSM fill in until a rescan.
+    if (WritShopperDB.priceFix or 0) < 1 then
+        WritShopperDB.prices, WritShopperDB.depth, WritShopperDB.missing = {}, {}, {}
+        WritShopperDB.priceFix = 1
+    end
     -- v0.1 kept one zone in db.zone.
     if type(WritShopperDB.zone) == "string" then
         if WritShopperDB.zone ~= "ALL" then WritShopperDB.zones[WritShopperDB.zone] = true end
@@ -128,7 +134,8 @@ function ns.Price(item)
     local nf = _G.NaowhForever
     if type(nf) == "table" and type(nf.AuctionPrice) == "function" then
         local ok, v, at = pcall(nf.AuctionPrice, item)
-        if ok and Positive(v) then return v, "Naowh", at end
+        -- Naowh's second value is a scan time, or a text tag when it passes on a TSM/Auctionator price.
+        if ok and Positive(v) then return v, "Naowh", type(at) == "number" and at or nil end
     end
     if own then return own.p, "Writ Shopper scan", own.t end
 end

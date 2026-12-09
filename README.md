@@ -27,7 +27,7 @@ WaylaidCost ships no licence, so ask its author before publishing this addon wit
 - Waylaid Crates ranked by cost per Merchant's Favor: crate price + cheapest bundle - money the
   Sealed Crate pays back, divided by the favor it pays (5/10/15/20 white, 10/20/30/40 green).
 - "Favor to earn": the cheapest mix of crates for that much favor (knapsack), added with its bundles.
-- "Reputation wanted": compares writs (75/125/200 rep, once a day each) with Forged Delivery
+- "Reputation wanted": compares writs (175/225/300 rep, once per character since the 8 December 2026 hotfix) with Forged Delivery
   Receipts (15 favor + an empty crate for 50 rep), takes writs while they are cheaper per rep,
   covers the rest with receipts, and adds everything needed to the buy list.
 - Crate data and the favor/rep values come from WaylaidHelper (MIT); receipt values from WaylaidCost.

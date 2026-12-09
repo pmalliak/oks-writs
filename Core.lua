@@ -10,6 +10,7 @@ local DEFAULTS = {
     zones = {},           -- zone filter: set of zone names, empty means all
     prof = "ALL",
     onlyMine = false,
+    hideDone = true,      -- writs are one-time quests: hide the ones this character finished
     sort = "zone",
     lists = {},           -- [playerGUID] = { [itemID] = qty }
     favorGoal = 0,

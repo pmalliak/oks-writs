@@ -1,5 +1,10 @@
 # OKS Writ Shopper
 
+## 0.9.11
+- Updated for the WoW: Forever hotfixes of 8 December 2026: writs now pay 175 / 225 / 300 reputation (journeyman / expert / artisan), so gold per rep and the reputation plan use the new values.
+- Writs are one-time quests now: writs this character has done are hidden (new "Hide done" box) and left out of reputation plans.
+- Expert writs need level 20 and artisan writs level 35: too-low writs are greyed out and left out of plans.
+
 ## 0.9.10
 - Fixed writ prices: for items that are not commodities (writs, gear) the auction house already gives the price of one item, and the scan divided it again by how many were listed, so writs looked far too cheap. Old scans are cleared once; Naowh or TSM prices show until you scan again.
 - Buying writs and other non-commodity items: one click buys one, then the list checks the auction house again before the next click.

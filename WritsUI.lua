@@ -113,6 +113,7 @@ local function Filter()
         local ok = next(db.zones) == nil or db.zones[ZoneOf(w)]
         ok = ok and (db.prof == "ALL" or (w.prof or ""):find(db.prof, 1, true))
         ok = ok and (not db.onlyMine or Holding(w))
+        ok = ok and not (db.hideDone and ns.Plan.Done(w))
         if ok then
             w.dist = db.sort == "near" and Distance(w) or nil
             local total, _, _, missing = ns.WritCost(w)
@@ -372,6 +373,10 @@ local function OnRowEnter(row)
         GameTooltip:AddLine("Delivery NPC not known yet.", 0.7, 0.7, 0.7)
     end
     if w.bop then GameTooltip:AddLine("Binds when picked up: cannot be bought.", 1, 0.3, 0.3) end
+    if ns.Plan.Done(w) then GameTooltip:AddLine("Already done on this character (writs are one-time).", 0.6, 0.6, 0.6) end
+    if ns.Plan.TooLow(w) then
+        GameTooltip:AddLine(("Needs level %d."):format(ns.Plan.WRIT_LEVEL[w.rank]), 1, 0.3, 0.3)
+    end
     if (w.spotWrits or 0) > 1 then
         GameTooltip:AddLine(" ")
         local r, g, b = SpotColor(w)
@@ -527,6 +532,7 @@ local function FillRow(row, w, index)
     local held = Holding(w)
     row.writName:SetText((w.name:gsub("^Craftsman's ", "")))
     if held then row.writName:SetTextColor(0.4, 1, 0.4)
+    elseif ns.Plan.Done(w) or ns.Plan.TooLow(w) then row.writName:SetTextColor(0.5, 0.5, 0.5)
     elseif ns.NotOnAH(w.id) then row.writName:SetTextColor(1, 0.33, 0.33)
     else row.writName:SetTextColor(1, 0.82, 0) end
     local total, _, _, missing = ns.WritCost(w)
@@ -689,6 +695,22 @@ local function Build()
     local mapText = Text(page, "GameFontHighlightSmall")
     mapText:SetPoint("LEFT", ui.mapPins, "RIGHT", 2, 0)
     mapText:SetText("Show on map")
+
+    ui.hideDone = CreateFrame("CheckButton", nil, page, "UICheckButtonTemplate")
+    ui.hideDone:SetSize(24, 24)
+    ui.hideDone:SetPoint("LEFT", mapText, "RIGHT", 14, 0)
+    ui.hideDone:SetChecked(db.hideDone ~= false)
+    ui.hideDone:SetScript("OnClick", function(cb) Set("hideDone")(cb:GetChecked() and true or false) end)
+    ui.hideDone:SetScript("OnEnter", function(cb)
+        GameTooltip:SetOwner(cb, "ANCHOR_TOP")
+        GameTooltip:SetText("Hide done writs")
+        GameTooltip:AddLine("Since the 8 December hotfix each writ can be done only once per character. Hide the ones this character has finished.", 1, 1, 1, true)
+        GameTooltip:Show()
+    end)
+    ui.hideDone:SetScript("OnLeave", GameTooltip_Hide)
+    local doneText = Text(page, "GameFontHighlightSmall")
+    doneText:SetPoint("LEFT", ui.hideDone, "RIGHT", 2, 0)
+    doneText:SetText("Hide done")
 
     ui.header = CreateFrame("Frame", nil, page)
     ui.header:SetSize(W - 24, 18)

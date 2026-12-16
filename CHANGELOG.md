@@ -1,5 +1,10 @@
 # OKS Writ Shopper
 
+## 0.10.0
+- Legacy reputation bonus: the Diplomat perk (2% per rank, up to 10%) is now counted in every reputation number: writ rep, gold per rep, receipts and plans. It is per character. On Auto the addon finds it the first time you hand in a writ, by comparing the reputation you got with the writ's base reward. You can also set it yourself on the Crates & Receipts tab. /writs legacy shows what is counted.
+- New "One-time quests at the trade camp" box on the Crates & Receipts tab: You're Hired! (3000 rep, 25 favor) and Special Deliveries (4000 rep, 30 favor), with the bonus applied and whether this character has done them. The addon ticks them when it sees you hand them in, or you can tick them yourself.
+- Checked against the latest Forever hotfixes (up to 15 December): writ rewards (175 / 225 / 300 rep), level limits, receipt and crate values are unchanged since 0.9.11.
+
 ## 0.9.11
 - Updated for the WoW: Forever hotfixes of 8 December 2026: writs now pay 175 / 225 / 300 reputation (journeyman / expert / artisan), so gold per rep and the reputation plan use the new values.
 - Writs are one-time quests now: writs this character has done are hidden (new "Hide done" box) and left out of reputation plans.

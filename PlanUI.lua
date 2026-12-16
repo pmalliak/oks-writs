@@ -158,7 +158,7 @@ local function RepLines()
         planTxt = "Type how much reputation you want."
     elseif p.receipts > 0 then
         planTxt = ("%d receipts = %d rep:  %d empty crates + %d favor%s.\n\nPay about %s at the auction house (what the buy list shows). %s comes back when you hand in the sealed crates and receipts, so it costs %s in the end."):format(p.receipts,
-            p.receipts * R.rep, p.receipts, p.favorNeed or 0,
+            p.receipts * (p.receiptRep or R.rep), p.receipts, p.favorNeed or 0,
             (p.favor and #p.favor.picks > 0) and (" (" .. #p.favor.picks .. " crate types to fill)") or "",
             "|cffffffff" .. ns.Money(p.spend or p.receiptTotal or 0) .. "|r", ns.Money(p.back or 0), ns.Money(p.receiptTotal or 0))
     else
@@ -184,6 +184,17 @@ function Render()
     ui.repCompare:SetText(a)
     ui.repPlan:SetText(b)
     ui.addRep:SetEnabled(repPlan and repPlan.receipts > 0 or false)
+
+    local ranks = P.DiplomatRanks()
+    ui.each:SetText(("Each receipt: %d Merchant's Favor + 1 empty Waylaid Crate = %d rep%s."):format(P.RECEIPT.favor,
+        P.ReceiptRep(), ranks > 0 and (" (with your +%d%%)"):format(ranks * 2) or ""))
+    if ui.legacy.Refresh then ui.legacy:Refresh() end
+    for _, o in ipairs(ui.oneTime) do
+        local q, done = o.quest, P.OneTimeDone(o.quest)
+        o.check:SetChecked(done == true)
+        local state = done == true and "|cff888888done|r" or (done == false and "|cff55ff55not done|r" or "|cffffaa00not seen yet|r")
+        o.text:SetText(("%s: %s for %d rep + %d favor  (%s)"):format(q.title, q.needs, P.Gain(q.rep), q.favor, state))
+    end
 end
 ns.RefreshPlan = Render
 
@@ -243,9 +254,8 @@ function ns.BuildPlanPage(parent)
     h2:SetText("Reputation with Forged Delivery Receipts")
     ui.standing = Text(frame, "GameFontDisableSmall")
     ui.standing:SetPoint("TOPLEFT", RX, -50)
-    local each = Text(frame, "GameFontDisableSmall")
-    each:SetPoint("TOPLEFT", RX, -64)
-    each:SetText("Each receipt: 15 Merchant's Favor + 1 empty Waylaid Crate = 50 rep.")
+    ui.each = Text(frame, "GameFontDisableSmall")
+    ui.each:SetPoint("TOPLEFT", RX, -64)
 
     y = -92
     local rl = Text(frame, "GameFontHighlight")
@@ -266,6 +276,38 @@ function ns.BuildPlanPage(parent)
         function(v) db.repUseFavor = v end, "Take your current Merchant's Favor off what the receipts need.")
     c2:SetPoint("TOPLEFT", RX - 2, y)
 
+    -- Legacy reputation bonus (Diplomat), per character.
+    local LEGACY = { { value = "auto", label = "Auto" } }
+    for r = 0, Plan().DIPLOMAT_MAX do LEGACY[#LEGACY + 1] = { value = r, label = ("%d%% (%d ranks)"):format(r * 2, r) } end
+    ui.legacy = ns.Dropdown(frame, 130, function()
+        local o = LEGACY[1]
+        local ranks, _, known = Plan().DiplomatRanks()
+        o.label = known and ("Auto: %d%%"):format(ranks * 2) or "Auto: not found"
+        return LEGACY
+    end, function()
+        local c = Plan().Char()
+        return c.legacy == nil and "auto" or c.legacy
+    end, function(v)
+        Plan().Char().legacy = v
+        ns.Changed()
+        Render()
+    end)
+    ui.legacy:SetPoint("TOPRIGHT", -14, y)
+    local ll = Text(frame, "GameFontHighlightSmall", "RIGHT")
+    ll:SetPoint("RIGHT", ui.legacy, "LEFT", -6, 0)
+    ll:SetText("Legacy rep bonus:")
+    local tipFrame = CreateFrame("Frame", nil, frame)
+    tipFrame:SetAllPoints(ll)
+    tipFrame:EnableMouse(true)
+    tipFrame:SetScript("OnEnter", function(self)
+        GameTooltip:SetOwner(self, "ANCHOR_TOP")
+        GameTooltip:SetText("Legacy reputation bonus")
+        GameTooltip:AddLine("The Legacy perk Diplomat (Resourcefulness tree) gives 2% more reputation per rank, 10% at 5 ranks. It is per character.", 1, 1, 1, true)
+        GameTooltip:AddLine("Auto finds it when you hand in a writ: the addon compares the reputation you got with the writ's base reward. Pick a value to set it yourself.", 1, 1, 1, true)
+        GameTooltip:Show()
+    end)
+    tipFrame:SetScript("OnLeave", GameTooltip_Hide)
+
     y = y - 34
     ui.repCompare = Text(frame, "GameFontHighlightSmall")
     ui.repCompare:SetPoint("TOPLEFT", RX, y)
@@ -278,7 +320,24 @@ function ns.BuildPlanPage(parent)
     ui.repPlan:SetWidth(RW)
     ui.repPlan:SetWordWrap(true)
     ui.repPlan:SetJustifyV("TOP")
-    ui.repPlan:SetHeight(90)
+    ui.repPlan:SetHeight(80)
+
+    -- One-time trade quests: big reputation once per character.
+    y = y - 52 - 86
+    local h3 = Text(frame, "GameFontNormal")
+    h3:SetPoint("TOPLEFT", RX, y)
+    h3:SetText("One-time quests at the trade camp")
+    ui.oneTime = {}
+    for i, q in ipairs(Plan().ONETIME) do
+        local c = Check(frame, "", function() return Plan().OneTimeDone(q) == true end,
+            function(v) Plan().SetOneTimeDone(q, v) ns.Changed() end,
+            ("Tick when this character has done %s. The addon ticks it by itself when it sees you hand it in."):format(q.title))
+        c:SetPoint("TOPLEFT", RX - 2, y - 18 - (i - 1) * 24)
+        local t = Text(frame, "GameFontHighlightSmall")
+        t:SetPoint("LEFT", c, "RIGHT", 2, 0)
+        t:SetWidth(RW - 30)
+        ui.oneTime[i] = { check = c, text = t, quest = q }
+    end
 
     local note = Text(frame, "GameFontDisableSmall")
     note:SetPoint("BOTTOMLEFT", 16, 44)

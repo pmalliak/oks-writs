@@ -10,6 +10,13 @@
 -- - A Craftsman's Writ pays 175 / 225 / 300 reputation by rank (hotfix of 2026-12-08;
 --   75 / 125 / 200 before). Each writ can be done only ONCE per character since then.
 --   Expert writs need level 20, artisan writs level 35.
+-- - One-time quests at the trade camp (hotfix of 2026-12-08): "You're Hired!"
+--   (3 more stocked crates after "Shipping Label": 3000 rep, 25 favor, a Sealed
+--   Journeyman Writ) and "Special Deliveries" (3 writs: 4000 rep, 30 favor, a
+--   sealed writ of your choice). Their quest IDs are not known yet: the addon
+--   learns them by title when one is handed in.
+-- - The Legacy perk Diplomat (Resourcefulness) adds 2% reputation per rank, up to
+--   10% at 5 ranks, per character. Writs, receipts and the quests above all get it.
 --
 -- Buying many of one thing gets dearer as the cheapest listings run out. After a
 -- scan (Scan prices or the buy list's Check prices) plans walk up the listings
@@ -24,6 +31,11 @@ Plan.FACTIONS = { Alliance = 2586, Horde = 2587 }
 Plan.RECEIPT = { item = 262902, favor = 15, rep = 50, cashback = 100 }
 Plan.WRIT_REP = { journeyman = 175, expert = 225, artisan = 300 }
 Plan.WRIT_LEVEL = { expert = 20, artisan = 35 }
+Plan.ONETIME = {
+    { key = "hired", title = "You're Hired!", rep = 3000, favor = 25, needs = "3 stocked Waylaid Crates after Shipping Label" },
+    { key = "special", title = "Special Deliveries", rep = 4000, favor = 30, needs = "3 Craftsman's Writs" },
+}
+Plan.DIPLOMAT_STEP, Plan.DIPLOMAT_MAX = 0.02, 5
 local FAVOR = { apprentice = { 5, 10 }, journeyman = { 10, 20 }, expert = { 15, 30 }, artisan = { 20, 40 } }
 local MONEY = { apprentice = { 250, 500 }, journeyman = { 500, 1000 }, expert = { 750, 1500 }, artisan = { 1000, 2000 } }
 local UNIT = 5 -- every crate pays a multiple of 5 favor
@@ -38,6 +50,76 @@ function Plan.CrateName(crate)
 end
 
 -- Every crate with what filling it costs:
+-- Legacy reputation bonus (Diplomat) ---------------------------------------------
+
+-- This character's saved settings: { legacy = "auto" or 0-5, detected = 0-5 }.
+function Plan.Char()
+    local db = ns.DB()
+    db.chars = db.chars or {}
+    local key = UnitGUID and UnitGUID("player") or "?"
+    if issecretvalue and issecretvalue(key) then key = "?" end
+    db.chars[key] = db.chars[key] or { legacy = "auto" }
+    return db.chars[key]
+end
+
+-- Diplomat ranks counted for this character, and whether they were detected.
+function Plan.DiplomatRanks()
+    local c = Plan.Char()
+    if c.legacy == "auto" or c.legacy == nil then return c.detected or 0, true, c.detected ~= nil end
+    return tonumber(c.legacy) or 0, false, true
+end
+
+function Plan.RepMult()
+    return 1 + Plan.DiplomatRanks() * Plan.DIPLOMAT_STEP
+end
+
+-- Reputation a base reward really pays this character (the game rounds; so do we).
+function Plan.Gain(base)
+    return base and math.floor(base * Plan.RepMult() + 0.5) or nil
+end
+
+function Plan.WritRep(w)
+    return Plan.Gain(Plan.WRIT_REP[w.rank])
+end
+
+function Plan.ReceiptRep()
+    return Plan.Gain(Plan.RECEIPT.rep)
+end
+
+-- From a hand-in that paid `gain` for a `base` reward, the Diplomat ranks, or nil
+-- when the numbers fit no rank (another reputation change, capped faction...).
+function Plan.RanksFrom(base, gain)
+    if not (base and gain and base > 0 and gain > 0) then return nil end
+    local ranks = math.floor((gain / base - 1) / Plan.DIPLOMAT_STEP + 0.5)
+    if ranks < 0 or ranks > Plan.DIPLOMAT_MAX then return nil end
+    if math.abs(base * (1 + ranks * Plan.DIPLOMAT_STEP) - gain) > 1 then return nil end
+    return ranks
+end
+
+-- One-time quests -------------------------------------------------------------------
+
+-- true / false, or nil when we can't tell (quest ID not learned and not marked).
+function Plan.OneTimeDone(q)
+    local id = ns.DB().oneTime and ns.DB().oneTime[q.key]
+    if id and C_QuestLog and C_QuestLog.IsQuestFlaggedCompleted then
+        if C_QuestLog.IsQuestFlaggedCompleted(id) then return true end
+        if C_QuestLog.IsOnQuest and C_QuestLog.IsOnQuest(id) then return false end
+    end
+    local mark = Plan.Char().oneTime
+    if mark and mark[q.key] ~= nil then return mark[q.key] end
+    return id and false or nil
+end
+
+function Plan.SetOneTimeDone(q, done)
+    local c = Plan.Char()
+    c.oneTime = c.oneTime or {}
+    c.oneTime[q.key] = done
+end
+
+function Plan.OneTimeByTitle(title)
+    for _, q in ipairs(Plan.ONETIME) do if q.title == title then return q end end
+end
+
 -- { crate, favor, money, crateP, bundle, bundleP, cost, perFavor, tooHigh }
 -- cost = crate + cheapest bundle - money paid back; nil when a price is missing.
 function Plan.Crates()
@@ -176,7 +258,7 @@ function Plan.Writs(zonesOnly)
     local zones = ns.DB().zones
     local out = {}
     for _, w in ipairs(ns.WRITS) do
-        local rep = Plan.WRIT_REP[w.rank]
+        local rep = Plan.WritRep(w)
         local okZone = not zonesOnly or next(zones) == nil or zones[w.zone or "?"]
         if rep and okZone and not w.bop and not Plan.Done(w) and not Plan.TooLow(w) then
             local total, _, _, missing = ns.WritCost(w)
@@ -196,9 +278,10 @@ function Plan.Rep(target, opts)
     opts = opts or {}
     local crates = Plan.Crates()
     local receiptCost, empty = Plan.Receipt(crates)
-    local receiptPerRep = receiptCost and receiptCost / Plan.RECEIPT.rep
+    local receiptRep = Plan.ReceiptRep()
+    local receiptPerRep = receiptCost and receiptCost / receiptRep
     local plan = { target = target, writs = {}, writRep = 0, writCost = 0, receipts = 0,
-        receiptCost = receiptCost, receiptPerRep = receiptPerRep, empty = empty, available = 0 }
+        receiptCost = receiptCost, receiptPerRep = receiptPerRep, receiptRep = receiptRep, empty = empty, available = 0 }
     local left = target or 0
     if not opts.noWrits then
         local writs = Plan.Writs(opts.zonesOnly)
@@ -214,7 +297,7 @@ function Plan.Rep(target, opts)
         end
     end
     if left > 0 and receiptCost and not opts.noReceipts then
-        plan.receipts = math.ceil(left / Plan.RECEIPT.rep)
+        plan.receipts = math.ceil(left / receiptRep)
         local favorNeed = plan.receipts * Plan.RECEIPT.favor - (opts.useFavor and Plan.CurrentFavor() or 0)
         plan.favorNeed = math.max(0, favorNeed)
         plan.favor = Plan.Favor(plan.favorNeed, crates)
@@ -236,7 +319,7 @@ function Plan.Rep(target, opts)
             - plan.receipts * Plan.RECEIPT.cashback
         plan.back = (plan.favor and plan.favor.back or 0) + plan.receipts * Plan.RECEIPT.cashback
         plan.spend = plan.receiptTotal + plan.back
-        left = left - plan.receipts * Plan.RECEIPT.rep
+        left = left - plan.receipts * receiptRep
     end
     plan.short = math.max(0, left)
     plan.total = plan.writCost + (plan.receiptTotal or 0)
@@ -275,7 +358,7 @@ function Plan.ListRep(list)
     local function Have(item) return (list[item] or 0) + ns.Owned(item) end
     local rep, writs = 0, 0
     for _, w in ipairs(ns.WRITS) do
-        local r = Plan.WRIT_REP[w.rank]
+        local r = Plan.WritRep(w)
         if r and list[w.item] and not Plan.Done(w) then
             local scrolls = Have(w.id) + ((C_QuestLog.IsOnQuest and C_QuestLog.IsOnQuest(w.quest)) and 1 or 0)
             local n = math.min(scrolls, math.floor(Have(w.item) / w.count), 1) -- each writ only once
@@ -300,7 +383,7 @@ function Plan.ListRep(list)
     if anyCrate then
         if ns.DB().repUseFavor then favor = favor + Plan.CurrentFavor() end
         receipts = math.min(empties, math.floor(favor / Plan.RECEIPT.favor))
-        rep = rep + receipts * Plan.RECEIPT.rep
+        rep = rep + receipts * Plan.ReceiptRep()
     end
     return rep, writs, receipts
 end

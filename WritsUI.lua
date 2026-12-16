@@ -89,8 +89,8 @@ local COL_SORT = {
     coords = function(w) return w.x and (w.x * 1000 + (w.y or 0)) end,
     -- Spot size first, then zone and spot, so each spot's writs stay together.
     spot = function(w) return w.spotWrits and ("%03d %s %02d"):format(w.spotWrits, w.zone or "", w.spot or 0) end,
-    rep = function(w) return ns.Plan.WRIT_REP[w.rank] end,
-    perRep = function(w) local r = ns.Plan.WRIT_REP[w.rank] return w.cost and r and w.cost / r end,
+    rep = function(w) return ns.Plan.WritRep(w) end,
+    perRep = function(w) local r = ns.Plan.WritRep(w) return w.cost and r and w.cost / r end,
     total = function(w) return w.cost end,
 }
 
@@ -227,6 +227,7 @@ local function Dropdown(parent, width, options, get, set)
     end)
     return b
 end
+ns.Dropdown = Dropdown
 
 -- The zone filter is multi-select: tick any number of zones, none ticked means all.
 local function ZoneLabel()
@@ -536,7 +537,7 @@ local function FillRow(row, w, index)
     elseif ns.NotOnAH(w.id) then row.writName:SetTextColor(1, 0.33, 0.33)
     else row.writName:SetTextColor(1, 0.82, 0) end
     local total, _, _, missing = ns.WritCost(w)
-    local rep = ns.Plan.WRIT_REP[w.rank]
+    local rep = ns.Plan.WritRep(w)
     row.rep:SetText(rep or "")
     row.perRep:SetText(w.bop and "|cffff5555BoP|r" or ((rep and total > 0) and (ns.ShortMoney(total / rep)
         .. (missing and "|cffff5555+|r" or "")) or ns.ShortMoney(nil)))
@@ -556,11 +557,11 @@ function Render()
     for _, w in ipairs(sel) do
         local total, _, _, missing = ns.WritCost(w)
         sum, gaps = sum + total, gaps or missing
-        rep = rep + (ns.Plan.WRIT_REP[w.rank] or 0)
+        rep = rep + (ns.Plan.WritRep(w) or 0)
     end
     local perRep = rep > 0 and sum / rep or nil
     local rc = ns.Plan.Receipt()
-    local rcPer = rc and rc / ns.Plan.RECEIPT.rep
+    local rcPer = rc and rc / ns.Plan.ReceiptRep()
     local S, M = ui.stats, ns.ShortMoney
     S.shown:Set(#shown)
     S.ticked:Set(nSel > 0 and nSel or "-")

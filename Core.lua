@@ -17,6 +17,8 @@ local DEFAULTS = {
     repGoal = 0,
     repUseFavor = true,
     prices = {},          -- our own scans: [itemID] = { p = copper per item, t = time() }
+    oneTime = {},         -- quest IDs of the one-time trade quests, learned by title: [key] = questID
+    chars = {},           -- per character (by GUID): { legacy = "auto" or Diplomat ranks 0-5, detected = ranks, oneTime = { [key] = done } }
     learned = {},         -- delivery NPCs seen in game for writs the data lacks: [questID] = { npc, npcID, map, zone, x, y }
     missing = {},         -- items a scan found no listings for: [itemID] = time()
     depth = {},           -- AH listings from our scans: [itemID] = { t = time(), rows = { { copper each, qty }, ... } }
@@ -379,12 +381,82 @@ local function LearnTurnIn()
     if ns.RefreshWrits then ns.RefreshWrits() end
 end
 
+-- Legacy reputation bonus: detected at hand-in -------------------------------
+
+-- When a writ (or a one-time trade quest) is handed in, compare the trade
+-- faction's standing before and after: the gain over the base reward tells how
+-- many Diplomat ranks this character has.
+local repWatch -- { quest, base, before, t, armed }
+
+local function FactionStanding()
+    local P = ns.Plan
+    local id = P and P.FACTIONS[UnitFactionGroup and UnitFactionGroup("player") or ""]
+    local d = id and C_Reputation and C_Reputation.GetFactionDataByID and C_Reputation.GetFactionDataByID(id)
+    local v = d and d.currentStanding
+    if v == nil or (issecretvalue and issecretvalue(v)) then return nil end
+    return v
+end
+
+local function BaseRepFor(quest, title)
+    local P = ns.Plan
+    for _, w in ipairs(ns.WRITS) do
+        if w.quest == quest then return P.WRIT_REP[w.rank] end
+    end
+    local q = title and P.OneTimeByTitle(title)
+    return q and q.rep, q
+end
+
+local function WatchHandIn()
+    local quest = GetQuestID and GetQuestID()
+    if not quest or quest == 0 then return end
+    local title = GetTitleText and GetTitleText()
+    if title and issecretvalue and issecretvalue(title) then title = nil end
+    local base = BaseRepFor(quest, title)
+    local before = FactionStanding()
+    repWatch = base and before and { quest = quest, base = base, before = before, t = GetTime(), title = title } or nil
+end
+
+local function CheckRepGain()
+    local w = repWatch
+    if not (w and w.armed) then return end
+    if GetTime() - w.t > 15 then repWatch = nil return end
+    local now = FactionStanding()
+    if not now or now <= w.before then return end
+    repWatch = nil
+    local ranks = ns.Plan.RanksFrom(w.base, now - w.before)
+    if ranks == nil then return end
+    local c = ns.Plan.Char()
+    local old = c.detected
+    c.detected = ranks
+    if old ~= ranks and (c.legacy == "auto" or c.legacy == nil) then
+        ns.Print("Legacy reputation bonus found: %d%% (%d of %d rep). Plans use it from now on.", ranks * 2, now - w.before, w.base)
+    end
+    ns.Changed()
+end
+
+local function OnTurnedIn(quest)
+    local title = C_QuestLog and C_QuestLog.GetTitleForQuestID and C_QuestLog.GetTitleForQuestID(quest)
+    if title and issecretvalue and issecretvalue(title) then title = nil end
+    if repWatch and repWatch.quest == quest then title = title or repWatch.title end
+    local q = title and ns.Plan.OneTimeByTitle(title)
+    if q then
+        ns.DB().oneTime[q.key] = quest
+        ns.Plan.SetOneTimeDone(q, true)
+    end
+    if repWatch and repWatch.quest == quest then
+        repWatch.armed, repWatch.t = true, GetTime()
+        CheckRepGain()
+    end
+end
+
 -- Events and slash command ---------------------------------------------------
 
 local events = CreateFrame("Frame")
 events:RegisterEvent("ADDON_LOADED")
 events:RegisterEvent("ITEM_DATA_LOAD_RESULT")
 events:RegisterEvent("QUEST_COMPLETE") -- the reward window: the NPC is still your "npc" unit
+events:RegisterEvent("QUEST_TURNED_IN")
+events:RegisterEvent("UPDATE_FACTION")
 events:SetScript("OnEvent", function(_, event, a)
     if event == "ADDON_LOADED" and a == ADDON then
         InitDB()
@@ -392,6 +464,11 @@ events:SetScript("OnEvent", function(_, event, a)
         if ns.BuyInit then ns.BuyInit() end
     elseif event == "QUEST_COMPLETE" then
         pcall(LearnTurnIn)
+        pcall(WatchHandIn)
+    elseif event == "QUEST_TURNED_IN" then
+        pcall(OnTurnedIn, a)
+    elseif event == "UPDATE_FACTION" then
+        if repWatch then pcall(CheckRepGain) end
     elseif event == "ITEM_DATA_LOAD_RESULT" and pendingNames[a] then
         pendingNames[a] = nil
         if ns.RefreshWrits then ns.RefreshWrits() end
@@ -421,8 +498,13 @@ SlashCmdList.WRITSHOPPER = function(msg)
             ns.Print("quest %d: %s, %s %.1f, %.1f", quest, l.npc or "?", l.zone or "?", l.x or 0, l.y or 0)
         end
         if n == 0 then ns.Print("No NPCs learned yet. Hand in a writ whose NPC shows as unknown.") end
+    elseif msg == "legacy" then
+        local ranks, auto, known = ns.Plan.DiplomatRanks()
+        ns.Print("Legacy reputation bonus (Diplomat): %d%%%s. A writ pays %d / %d / %d rep, a receipt %d.", ranks * 2,
+            auto and (known and " (found at your last hand-in)" or " (not found yet: hand in a writ, or set it on the Crates & Receipts tab)") or " (set by you)",
+            ns.Plan.Gain(ns.Plan.WRIT_REP.journeyman), ns.Plan.Gain(ns.Plan.WRIT_REP.expert), ns.Plan.Gain(ns.Plan.WRIT_REP.artisan), ns.Plan.ReceiptRep())
     elseif msg == "help" then
-        ns.Print("/writs opens the writ list. /writs buy opens the buy list. /writs rep opens Crates & Reputation. /writs clear empties the buy list. /writs reset puts the buy list back next to the auction house. /writs learned lists NPCs learned at hand-in.")
+        ns.Print("/writs opens the writ list. /writs buy opens the buy list. /writs rep opens Crates & Reputation. /writs clear empties the buy list. /writs reset puts the buy list back next to the auction house. /writs learned lists NPCs learned at hand-in. /writs legacy shows the reputation bonus counted for this character.")
     else
         ns.ToggleWrits()
     end
